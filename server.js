@@ -12,6 +12,7 @@ const PRIMARY_MODEL = (process.env.GEMINI_MODEL || "gemini-3.5-flash-lite").repl
 const FALLBACK_MODELS = [PRIMARY_MODEL, "gemini-2.5-flash", "gemini-3.5-flash", "gemini-2.5-flash-lite"]
   .filter((m, idx, arr) => m && arr.indexOf(m) === idx);
 const MAX_HISTORY_MESSAGES = 8;
+const MAX_BODY_BYTES = 12 * 1024 * 1024;
 
 const SYSTEM_PROMPT = [
   "Номи ту ANRIS AI аст.",
@@ -51,31 +52,92 @@ function toGeminiContents(messages) {
   }).filter(item => item.parts.length > 0);
 }
 
-async function requestGeminiStream(model, contents) {
-  const streamUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse&key=${encodeURIComponent(API_KEY)}`;
+async function callGeminiWithFallback(contents, stream = false) {
+  let apiRes = null;
+  let lastErrData = null;
+  let lastStatus = 503;
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 35000);
+  for (const modelName of FALLBACK_MODELS) {
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      const endpoint = stream
+        ? `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelName)}:streamGenerateContent?alt=sse&key=${encodeURIComponent(API_KEY)}`
+        : `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelName)}:generateContent?key=${encodeURIComponent(API_KEY)}`;
 
-  try {
-    return await fetch(streamUrl, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        systemInstruction: {
-          parts: [{ text: SYSTEM_PROMPT }]
-        },
-        contents
-      }),
-      signal: controller.signal
-    });
-  } finally {
-    clearTimeout(timer);
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 35000);
+
+      try {
+        const candidateRes = await fetch(endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            systemInstruction: {
+              parts: [{ text: SYSTEM_PROMPT }]
+            },
+            contents
+          }),
+          signal: controller.signal
+        });
+
+        if (candidateRes.ok) {
+          apiRes = candidateRes;
+          break;
+        }
+
+        lastStatus = candidateRes.status;
+        lastErrData = await candidateRes.json().catch(() => ({}));
+        const errMsg = String(lastErrData?.error?.message || "");
+        const isOverloaded = candidateRes.status === 503 || candidateRes.status === 429 || /high demand|overloaded|unavailable/i.test(errMsg);
+
+        if (!isOverloaded) {
+          break;
+        }
+
+        if (attempt < 2) {
+          await new Promise(r => setTimeout(r, 700));
+        }
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    if (apiRes) break;
   }
+
+  return { apiRes, lastErrData, lastStatus };
+}
+
+function readJsonBody(req) {
+  return new Promise((resolve, reject) => {
+    let body = "";
+    let size = 0;
+
+    req.on("data", chunk => {
+      size += chunk.length;
+      if (size > MAX_BODY_BYTES) {
+        reject(new Error("Ҳаҷми дархост аз меъёр зиёд аст."));
+        req.destroy();
+        return;
+      }
+      body += chunk.toString();
+    });
+
+    req.on("end", () => {
+      try {
+        resolve(JSON.parse(body || "{}"));
+      } catch {
+        reject(new Error("Формати JSON нодуруст аст."));
+      }
+    });
+
+    req.on("error", err => reject(err));
+  });
 }
 
 const server = http.createServer(async (req, res) => {
-  if (req.method === "GET" && req.url === "/") {
+  const cleanUrl = (req.url || "/").split("?")[0];
+
+  if (req.method === "GET" && cleanUrl === "/") {
     try {
       const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
@@ -87,122 +149,98 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  if (req.method === "POST" && req.url === "/api/chat/stream") {
+  if (req.method === "POST" && (cleanUrl === "/api/chat/stream" || cleanUrl === "/api/chat")) {
+    const isStream = cleanUrl === "/api/chat/stream";
+
     if (!API_KEY) {
       res.writeHead(500, { "Content-Type": "application/json; charset=utf-8" });
       res.end(JSON.stringify({ error: "GEMINI_API_KEY дар сервер танзим нашудааст." }));
       return;
     }
 
-    let body = "";
-    req.on("data", chunk => {
-      body += chunk.toString();
-    });
+    try {
+      const { messages } = await readJsonBody(req);
+      if (!Array.isArray(messages) || messages.length === 0) {
+        res.writeHead(400, { "Content-Type": "application/json; charset=utf-8" });
+        res.end(JSON.stringify({ error: "Паём холӣ аст." }));
+        return;
+      }
 
-    req.on("end", async () => {
-      try {
-        const { messages } = JSON.parse(body || "{}");
-        if (!Array.isArray(messages) || messages.length === 0) {
-          res.writeHead(400, { "Content-Type": "application/json; charset=utf-8" });
-          res.end(JSON.stringify({ error: "Паём холӣ аст." }));
-          return;
-        }
+      const contents = toGeminiContents(messages);
+      if (!contents.length) {
+        res.writeHead(400, { "Content-Type": "application/json; charset=utf-8" });
+        res.end(JSON.stringify({ error: "Матни паём ё расм вуҷуд надорад." }));
+        return;
+      }
 
-        const contents = toGeminiContents(messages);
-        if (!contents.length) {
-          res.writeHead(400, { "Content-Type": "application/json; charset=utf-8" });
-          res.end(JSON.stringify({ error: "Матни паём ё расм вуҷуд надорад." }));
-          return;
-        }
+      const { apiRes, lastErrData, lastStatus } = await callGeminiWithFallback(contents, isStream);
 
-        let apiRes = null;
-        let lastErrData = null;
-        let lastStatus = 503;
+      if (!apiRes) {
+        const msg = lastErrData?.error?.message || `Сервер муваққатан сербор аст (HTTP ${lastStatus}).`;
+        res.writeHead(lastStatus, { "Content-Type": "application/json; charset=utf-8" });
+        res.end(JSON.stringify({ error: msg }));
+        return;
+      }
 
-        for (const modelName of FALLBACK_MODELS) {
-          for (let attempt = 1; attempt <= 2; attempt++) {
-            const candidateRes = await requestGeminiStream(modelName, contents);
-            if (candidateRes.ok) {
-              apiRes = candidateRes;
-              break;
+      if (!isStream) {
+        const data = await apiRes.json();
+        const reply = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
+        res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
+        res.end(JSON.stringify({ reply }));
+        return;
+      }
+
+      res.writeHead(200, {
+        "Content-Type": "text/event-stream; charset=utf-8",
+        "Cache-Control": "no-cache, no-transform",
+        "Connection": "keep-alive"
+      });
+
+      const reader = apiRes.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = lines.pop() || "";
+
+        for (const line of lines) {
+          const trimmed = line.trim();
+          if (!trimmed.startsWith("data:")) continue;
+          const jsonStr = trimmed.slice(5).trim();
+          if (!jsonStr || jsonStr === "[DONE]") continue;
+
+          try {
+            const parsed = JSON.parse(jsonStr);
+            const delta = parsed.candidates?.[0]?.content?.parts?.[0]?.text || "";
+            if (delta) {
+              res.write(`data: ${JSON.stringify({ text: delta })}\n\n`);
             }
-
-            lastStatus = candidateRes.status;
-            lastErrData = await candidateRes.json().catch(() => ({}));
-            const errMsg = String(lastErrData?.error?.message || "");
-            const isOverloaded = candidateRes.status === 503 || candidateRes.status === 429 || /high demand|overloaded|unavailable/i.test(errMsg);
-
-            if (!isOverloaded) {
-              break;
-            }
-
-            if (attempt < 2) {
-              await new Promise(r => setTimeout(r, 700));
-            }
+          } catch {
+            // сатри нопурраро интизор мешавем
           }
-
-          if (apiRes) break;
-        }
-
-        if (!apiRes) {
-          const msg = lastErrData?.error?.message || `Сервер муваққатан сербор аст (HTTP ${lastStatus}).`;
-          res.writeHead(lastStatus, { "Content-Type": "application/json; charset=utf-8" });
-          res.end(JSON.stringify({ error: msg }));
-          return;
-        }
-
-        res.writeHead(200, {
-          "Content-Type": "text/event-stream; charset=utf-8",
-          "Cache-Control": "no-cache, no-transform",
-          "Connection": "keep-alive"
-        });
-
-        const reader = apiRes.body.getReader();
-        const decoder = new TextDecoder();
-        let buffer = "";
-
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-
-          buffer += decoder.decode(value, { stream: true });
-          const lines = buffer.split("\n");
-          buffer = lines.pop() || "";
-
-          for (const line of lines) {
-            const trimmed = line.trim();
-            if (!trimmed.startsWith("data:")) continue;
-            const jsonStr = trimmed.slice(5).trim();
-            if (!jsonStr || jsonStr === "[DONE]") continue;
-
-            try {
-              const parsed = JSON.parse(jsonStr);
-              const delta = parsed.candidates?.[0]?.content?.parts?.[0]?.text || "";
-              if (delta) {
-                res.write(`data: ${JSON.stringify({ text: delta })}\n\n`);
-              }
-            } catch {
-              // сатри нопурраро интизор мешавем
-            }
-          }
-        }
-
-        res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
-        res.end();
-      } catch (err) {
-        const msg = err?.name === "AbortError"
-          ? "Вақти интизорӣ ба охир расид (timeout)."
-          : (err?.cause?.code ? `${err.message} (${err.cause.code})` : err.message);
-
-        if (!res.headersSent) {
-          res.writeHead(500, { "Content-Type": "application/json; charset=utf-8" });
-          res.end(JSON.stringify({ error: msg || "Хатои дохилии сервер" }));
-        } else {
-          res.write(`data: ${JSON.stringify({ error: msg || "Хатои ҷараён" })}\n\n`);
-          res.end();
         }
       }
-    });
+
+      res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
+      res.end();
+    } catch (err) {
+      const msg = err?.name === "AbortError"
+        ? "Вақти интизорӣ ба охир расид (timeout)."
+        : (err?.cause?.code ? `${err.message} (${err.cause.code})` : err.message);
+
+      if (!res.headersSent) {
+        res.writeHead(500, { "Content-Type": "application/json; charset=utf-8" });
+        res.end(JSON.stringify({ error: msg || "Хатои дохилии сервер" }));
+      } else {
+        res.write(`data: ${JSON.stringify({ error: msg || "Хатои ҷараён" })}\n\n`);
+        res.end();
+      }
+    }
     return;
   }
 
