@@ -7,10 +7,17 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const PORT = process.env.PORT || 3000;
-const API_KEY = process.env.GEMINI_API_KEY;
-const PRIMARY_MODEL = (process.env.GEMINI_MODEL || "gemini-3.5-flash-lite").replace(/^models\//, "");
-const FALLBACK_MODELS = [PRIMARY_MODEL, "gemini-2.5-flash", "gemini-3.5-flash", "gemini-2.5-flash-lite"]
-  .filter((m, idx, arr) => m && arr.indexOf(m) === idx);
+const API_KEY = (process.env.GEMINI_API_KEY || "").trim();
+const PRIMARY_MODEL = (process.env.GEMINI_MODEL || "gemini-2.5-flash")
+  .trim()
+  .replace(/^models\//, "");
+
+const FALLBACK_MODELS = [
+  PRIMARY_MODEL,
+  "gemini-2.5-flash",
+  "gemini-2.5-flash-lite"
+].filter((m, idx, arr) => m && arr.indexOf(m) === idx);
+
 const MAX_HISTORY_MESSAGES = 8;
 const MAX_BODY_BYTES = 12 * 1024 * 1024;
 
@@ -24,32 +31,65 @@ const SYSTEM_PROMPT = [
   "Ҷавобҳоятро равшан, кӯтоҳ, муфид ва дӯстона навис."
 ].join(" ");
 
+function extractMessages(payload) {
+  if (!payload || typeof payload !== "object") return [];
+  if (Array.isArray(payload.messages)) return payload.messages;
+  if (Array.isArray(payload.history)) return payload.history;
+  if (typeof payload.message === "string" && payload.message.trim()) {
+    return [{ role: "user", text: payload.message.trim() }];
+  }
+  if (typeof payload.prompt === "string" && payload.prompt.trim()) {
+    return [{ role: "user", text: payload.prompt.trim() }];
+  }
+  return [];
+}
+
 function toGeminiContents(messages) {
   const recent = messages.slice(-MAX_HISTORY_MESSAGES);
-  return recent.map(m => {
-    const parts = [];
-    const text = String(m.text || "").trim();
+  const mapped = recent
+    .map((m) => {
+      if (!m || typeof m !== "object") return null;
+      const parts = [];
+      const text = String(m.text ?? m.content ?? m.message ?? "").trim();
 
-    if (m.imageBase64 && m.imageMimeType) {
-      parts.push({
-        inlineData: {
-          mimeType: String(m.imageMimeType),
-          data: String(m.imageBase64)
-        }
-      });
-    }
+      const rawBase64 = m.imageBase64 || m.image || "";
+      const mimeType = String(m.imageMimeType || m.mimeType || "image/jpeg").trim();
 
-    if (text) {
-      parts.push({ text });
-    } else if (m.imageBase64) {
-      parts.push({ text: "Ин расмро бодиққат таҳлил кун ва ба забони тоҷикӣ шарҳ деҳ." });
-    }
+      if (typeof rawBase64 === "string" && rawBase64.trim()) {
+        const cleanBase64 = rawBase64.includes(",")
+          ? rawBase64.split(",").pop().trim()
+          : rawBase64.trim();
+        parts.push({
+          inlineData: {
+            mimeType,
+            data: cleanBase64
+          }
+        });
+      }
 
-    return {
-      role: m.role === "user" ? "user" : "model",
-      parts
-    };
-  }).filter(item => item.parts.length > 0);
+      if (text) {
+        parts.push({ text });
+      } else if (parts.length > 0) {
+        parts.push({
+          text: "Ин расмро бодиққат таҳлил кун ва ба забони тоҷикӣ шарҳ деҳ."
+        });
+      }
+
+      if (!parts.length) return null;
+
+      return {
+        role: m.role === "assistant" || m.role === "model" ? "model" : "user",
+        parts
+      };
+    })
+    .filter(Boolean);
+
+  // Агар паёми аввал аз номи model бошад, барои Gemini ба user мутобиқ мекунем
+  if (mapped.length > 0 && mapped[0].role !== "user") {
+    mapped[0] = { ...mapped[0], role: "user" };
+  }
+
+  return mapped;
 }
 
 async function callGeminiWithFallback(contents, stream = false) {
@@ -80,21 +120,40 @@ async function callGeminiWithFallback(contents, stream = false) {
         });
 
         if (candidateRes.ok) {
+          console.log(`[Gemini OK] model=${modelName} stream=${stream}`);
           apiRes = candidateRes;
           break;
         }
 
         lastStatus = candidateRes.status;
         lastErrData = await candidateRes.json().catch(() => ({}));
+        console.error(
+          `[Gemini Error] model=${modelName} attempt=${attempt} status=${candidateRes.status}:`,
+          JSON.stringify(lastErrData)
+        );
+
         const errMsg = String(lastErrData?.error?.message || "");
-        const isOverloaded = candidateRes.status === 503 || candidateRes.status === 429 || /high demand|overloaded|unavailable/i.test(errMsg);
+        const isOverloaded =
+          candidateRes.status === 503 ||
+          candidateRes.status === 429 ||
+          /high demand|overloaded|unavailable/i.test(errMsg);
 
         if (!isOverloaded) {
           break;
         }
 
         if (attempt < 2) {
-          await new Promise(r => setTimeout(r, 700));
+          await new Promise((r) => setTimeout(r, 700));
+        }
+      } catch (err) {
+        lastStatus = err?.name === "AbortError" ? 504 : 502;
+        lastErrData = { error: { message: err?.message || "Хатои шабака" } };
+        console.error(
+          `[Gemini Fetch Exception] model=${modelName} attempt=${attempt}:`,
+          err?.message || err
+        );
+        if (attempt < 2) {
+          await new Promise((r) => setTimeout(r, 700));
         }
       } finally {
         clearTimeout(timer);
@@ -112,14 +171,14 @@ function readJsonBody(req) {
     let body = "";
     let size = 0;
 
-    req.on("data", chunk => {
+    req.on("data", (chunk) => {
       size += chunk.length;
       if (size > MAX_BODY_BYTES) {
         reject(new Error("Ҳаҷми дархост аз меъёр зиёд аст."));
         req.destroy();
         return;
       }
-      body += chunk.toString();
+      body += chunk.toString("utf8");
     });
 
     req.on("end", () => {
@@ -130,7 +189,7 @@ function readJsonBody(req) {
       }
     });
 
-    req.on("error", err => reject(err));
+    req.on("error", (err) => reject(err));
   });
 }
 
@@ -149,18 +208,28 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  if (req.method === "GET" && cleanUrl === "/health") {
+    res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
+    res.end(JSON.stringify({ ok: true, hasApiKey: Boolean(API_KEY), primaryModel: PRIMARY_MODEL }));
+    return;
+  }
+
   if (req.method === "POST" && (cleanUrl === "/api/chat/stream" || cleanUrl === "/api/chat")) {
     const isStream = cleanUrl === "/api/chat/stream";
 
     if (!API_KEY) {
+      console.error("[Config Error] GEMINI_API_KEY холист.");
       res.writeHead(500, { "Content-Type": "application/json; charset=utf-8" });
       res.end(JSON.stringify({ error: "GEMINI_API_KEY дар сервер танзим нашудааст." }));
       return;
     }
 
     try {
-      const { messages } = await readJsonBody(req);
+      const rawBody = await readJsonBody(req);
+      const messages = extractMessages(rawBody);
+
       if (!Array.isArray(messages) || messages.length === 0) {
+        console.error("[Bad Request 400] Паём холӣ аст. Keys:", Object.keys(rawBody || {}));
         res.writeHead(400, { "Content-Type": "application/json; charset=utf-8" });
         res.end(JSON.stringify({ error: "Паём холӣ аст." }));
         return;
@@ -168,6 +237,7 @@ const server = http.createServer(async (req, res) => {
 
       const contents = toGeminiContents(messages);
       if (!contents.length) {
+        console.error("[Bad Request 400] Матни паём ё расм вуҷуд надорад.");
         res.writeHead(400, { "Content-Type": "application/json; charset=utf-8" });
         res.end(JSON.stringify({ error: "Матни паём ё расм вуҷуд надорад." }));
         return;
@@ -176,7 +246,9 @@ const server = http.createServer(async (req, res) => {
       const { apiRes, lastErrData, lastStatus } = await callGeminiWithFallback(contents, isStream);
 
       if (!apiRes) {
-        const msg = lastErrData?.error?.message || `Сервер муваққатан сербор аст (HTTP ${lastStatus}).`;
+        const msg =
+          lastErrData?.error?.message ||
+          `Сервер муваққатан сербор аст (HTTP ${lastStatus}).`;
         res.writeHead(lastStatus, { "Content-Type": "application/json; charset=utf-8" });
         res.end(JSON.stringify({ error: msg }));
         return;
@@ -184,7 +256,8 @@ const server = http.createServer(async (req, res) => {
 
       if (!isStream) {
         const data = await apiRes.json();
-        const reply = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
+        const parts = data?.candidates?.[0]?.content?.parts || [];
+        const reply = parts.map((p) => p?.text || "").join("");
         res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
         res.end(JSON.stringify({ reply }));
         return;
@@ -216,7 +289,8 @@ const server = http.createServer(async (req, res) => {
 
           try {
             const parsed = JSON.parse(jsonStr);
-            const delta = parsed.candidates?.[0]?.content?.parts?.[0]?.text || "";
+            const parts = parsed?.candidates?.[0]?.content?.parts || [];
+            const delta = parts.map((p) => p?.text || "").join("");
             if (delta) {
               res.write(`data: ${JSON.stringify({ text: delta })}\n\n`);
             }
@@ -229,9 +303,13 @@ const server = http.createServer(async (req, res) => {
       res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
       res.end();
     } catch (err) {
-      const msg = err?.name === "AbortError"
-        ? "Вақти интизорӣ ба охир расид (timeout)."
-        : (err?.cause?.code ? `${err.message} (${err.cause.code})` : err.message);
+      console.error("[Server Catch Error]:", err?.message || err);
+      const msg =
+        err?.name === "AbortError"
+          ? "Вақти интизорӣ ба охир расид (timeout)."
+          : err?.cause?.code
+          ? `${err.message} (${err.cause.code})`
+          : err.message;
 
       if (!res.headersSent) {
         res.writeHead(500, { "Content-Type": "application/json; charset=utf-8" });
@@ -249,5 +327,7 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, "0.0.0.0", () => {
-  console.log(`ANRIS AI сервер кор карда истодааст: http://localhost:${PORT} (модел: ${PRIMARY_MODEL})`);
+  console.log(
+    `ANRIS AI сервер кор карда истодааст: http://localhost:${PORT} (модел: ${PRIMARY_MODEL})`
+  );
 });
