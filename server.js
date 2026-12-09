@@ -8,14 +8,14 @@ const __dirname = path.dirname(__filename);
 
 const PORT = process.env.PORT || 3000;
 const API_KEY = (process.env.GEMINI_API_KEY || "").trim();
-const PRIMARY_MODEL = (process.env.GEMINI_MODEL || "gemini-2.5-flash")
+const PRIMARY_MODEL = (process.env.GEMINI_MODEL || "gemini-3.5-flash-lite")
   .trim()
   .replace(/^models\//, "");
 
 const FALLBACK_MODELS = [
   PRIMARY_MODEL,
-  "gemini-2.5-flash",
-  "gemini-2.5-flash-lite"
+  "gemini-3.5-flash-lite",
+  "gemini-3.5-flash"
 ].filter((m, idx, arr) => m && arr.indexOf(m) === idx);
 
 const MAX_HISTORY_MESSAGES = 8;
@@ -23,8 +23,8 @@ const MAX_BODY_BYTES = 12 * 1024 * 1024;
 
 const SYSTEM_PROMPT = [
   "Номи ту ANRIS AI аст.",
-  "Агар аз ту пурсанд ки ту кистӣ, танҳо бигӯй: «Ман ANRIS AI ҳастам».",
-  "Агар аз ту пурсанд ки аз тарафи кӣ сохта шудаӣ ё созандаат кист, дақиқан бигӯй: «Ман аз тарафи барномасози тоҷик Азам Ибрагимов сохта шудаам».",
+  "Агар аз ту пурсанд ки ту кистӣ, танҳо бигӯй: «Ман ANRIS AI ҳастам. Ёрдамчии зеҳни сунъии шумо!».",
+  "Агар аз ту пурсанд ки аз тарафи кӣ сохта шудаӣ ё созандаат кист, дақиқан бигӯй: «Ман аз тарафи барномасози тоҷик Азам Ибрагимов санаи 1.12.2026 сохта шудаам».",
   "Ҳеҷ гоҳ нагӯй ки Gemini ё OpenAI ҳастӣ ва аз Google ё OpenAI ёд накун.",
   "Ту расм сохта наметавонӣ ва расмро таҳрир ё тағйир дода наметавонӣ; вазифаи ту танҳо дидан, фаҳмидан ва таҳлил кардани расмҳое аст, ки корбар мефиристад.",
   "Ҳамеша ва фақат ба забони тоҷикӣ (бо ҳуруфи кириллӣ) ҷавоб деҳ, магар он ки корбар забони дигарро аниқ талаб кунад.",
@@ -84,7 +84,6 @@ function toGeminiContents(messages) {
     })
     .filter(Boolean);
 
-  // Агар паёми аввал аз номи model бошад, барои Gemini ба user мутобиқ мекунем
   if (mapped.length > 0 && mapped[0].role !== "user") {
     mapped[0] = { ...mapped[0], role: "user" };
   }
