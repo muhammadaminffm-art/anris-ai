@@ -5,7 +5,19 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>ANRIS AI — Ёрдамчии зеҳнии шумо</title>
   <meta name="description" content="ANRIS AI — чат-боти зеҳнӣ бо дастгирии пурраи забони тоҷикӣ ва таҳлили расмҳо." />
+
+  <!-- Иконкаи ANRIS AI (SVG Favicon) -->
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23d97757'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' fill='white' font-family='Arial,sans-serif' font-size='34' font-weight='bold'%3EA%3C/text%3E%3C/svg%3E" />
+
+  <!-- Markdown (marked) ва Формулаҳои математикӣ (KaTeX) -->
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
+
+  <!-- Google Identity Services -->
   <script src="https://accounts.google.com/gsi/client" async defer></script>
+
   <style>
     :root {
       --bg-main: #1a1a1a;
@@ -52,7 +64,6 @@
       overflow: hidden;
     }
 
-    /* Sidebar */
     .sidebar {
       width: 265px;
       background: var(--bg-sidebar);
@@ -196,7 +207,6 @@
       color: #ef4444;
     }
 
-    /* Sidebar Footer (User & Settings) */
     .sidebar-footer {
       border-top: 1px solid var(--border-color);
       padding: 12px;
@@ -285,7 +295,6 @@
       background: var(--bg-surface-hover);
     }
 
-    /* Main Content */
     .main {
       flex: 1;
       display: flex;
@@ -345,7 +354,6 @@
       color: var(--text-primary);
     }
 
-    /* Welcome Screen (Claude Style) */
     .welcome-screen {
       flex: 1;
       display: flex;
@@ -371,7 +379,6 @@
       font-size: 28px;
     }
 
-    /* Messages Area */
     .messages-container {
       flex: 1;
       overflow-y: auto;
@@ -401,21 +408,63 @@
       padding: 12px 16px;
       border-radius: 16px;
       font-size: 15px;
-      line-height: 1.6;
+      line-height: 1.65;
       max-width: 85%;
       word-wrap: break-word;
-      white-space: pre-wrap;
     }
 
     .message-row.user .message-bubble {
       background: var(--user-bubble);
       border-bottom-right-radius: 4px;
+      white-space: pre-wrap;
     }
 
     .message-row.ai .message-bubble {
       background: transparent;
       padding: 4px 0;
       max-width: 100%;
+    }
+
+    .message-row.ai .message-bubble p,
+    .message-row.ai .message-bubble ul,
+    .message-row.ai .message-bubble ol,
+    .message-row.ai .message-bubble pre,
+    .message-row.ai .message-bubble h1,
+    .message-row.ai .message-bubble h2,
+    .message-row.ai .message-bubble h3 {
+      margin-bottom: 10px;
+    }
+
+    .message-row.ai .message-bubble ul,
+    .message-row.ai .message-bubble ol {
+      padding-left: 22px;
+    }
+
+    .message-row.ai .message-bubble code {
+      background: var(--bg-surface);
+      padding: 2px 6px;
+      border-radius: 5px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 13.5px;
+    }
+
+    .message-row.ai .message-bubble pre {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-color);
+      padding: 12px;
+      border-radius: 10px;
+      overflow-x: auto;
+    }
+
+    .message-row.ai .message-bubble pre code {
+      background: none;
+      padding: 0;
+    }
+
+    .katex-display {
+      overflow-x: auto;
+      overflow-y: hidden;
+      padding: 6px 0;
     }
 
     .message-bubble img {
@@ -447,7 +496,6 @@
       background: var(--bg-surface-hover);
     }
 
-    /* Input Area */
     .input-wrapper {
       width: 100%;
       max-width: 760px;
@@ -569,7 +617,6 @@
       cursor: not-allowed;
     }
 
-    /* Quick Chips (Claude Style) */
     .quick-chips {
       display: flex;
       flex-wrap: wrap;
@@ -601,7 +648,6 @@
       margin-top: 10px;
     }
 
-    /* Settings Modal */
     .modal-backdrop {
       position: fixed;
       inset: 0;
@@ -702,12 +748,6 @@
       border-color: rgba(239, 68, 68, 0.35);
     }
 
-    .typing-indicator {
-      color: var(--text-secondary);
-      font-size: 14px;
-      font-style: italic;
-    }
-
     @media (max-width: 768px) {
       .sidebar {
         position: fixed;
@@ -730,7 +770,6 @@
 </head>
 <body>
 
-  <!-- Sidebar -->
   <aside class="sidebar" id="sidebar">
     <div class="sidebar-header">
       <div class="brand">
@@ -762,7 +801,7 @@
             <path fill="#EA4335" d="M12 5c1.6 0 3 .6 4.1 1.6l3.1-3.1C17.3 1.7 14.8 1 12 1 7.4 1 3.5 3.6 1.6 7.4l3.7 2.8C6.2 7.2 8.9 5 12 5z"/>
             <path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.7-.2-2.5H12v4.8h6.5c-.3 1.5-1.1 2.8-2.4 3.6l3.7 2.9c2.2-2 3.7-5 3.7-8.8z"/>
             <path fill="#FBBC05" d="M5.3 14.8c-.2-.8-.4-1.6-.4-2.5s.2-1.7.4-2.5L1.6 7C.6 9 0 11.2 0 13.5s.6 4.5 1.6 6.5l3.7-2.8z"/>
-            <path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-3l-3.7-2.9c-1.1.7-2.5 1.2-4.3 1.2-3.1 0-5.8-2.1-6.7-5l-3.7 2.8C3.5 21.1 7.4 24 12 24z"/>
+            <path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-3l-3.7-2.9c1.1.7-2.5 1.2-4.3 1.2-3.1 0-5.8-2.1-6.7-5l-3.7 2.8C3.5 21.1 7.4 24 12 24z"/>
           </svg>
           Ворид шудан бо Google
         </button>
@@ -781,7 +820,6 @@
     </div>
   </aside>
 
-  <!-- Main Workspace -->
   <main class="main">
     <header class="topbar">
       <button class="mobile-menu-btn" onclick="toggleSidebar()" aria-label="Меню">
@@ -805,7 +843,6 @@
       </button>
     </header>
 
-    <!-- Welcome View -->
     <section class="welcome-screen" id="welcomeScreen">
       <h1 class="welcome-title">
         <span class="sparkle">✳</span>
@@ -813,10 +850,8 @@
       </h1>
     </section>
 
-    <!-- Chat Messages -->
     <section class="messages-container" id="messagesContainer"></section>
 
-    <!-- Input Box -->
     <div class="input-wrapper">
       <div class="composer">
         <div class="image-preview-bar" id="imagePreviewBar">
@@ -849,7 +884,6 @@
         </div>
       </div>
 
-      <!-- Quick Action Chips (visible on empty chat) -->
       <div class="quick-chips" id="quickChips">
         <button class="chip" onclick="usePrompt('Матни расмӣ ва зебо ба забони тоҷикӣ навис')">✎ Матн</button>
         <button class="chip" onclick="usePrompt('Ин мавзӯъро ба ман сода ва фаҳмо омӯзон')">🎓 Омӯзиш</button>
@@ -861,7 +895,6 @@
     </div>
   </main>
 
-  <!-- Settings Modal -->
   <div class="modal-backdrop" id="settingsModal" onclick="if(event.target===this) closeSettings()">
     <div class="modal">
       <div class="modal-header">
@@ -907,12 +940,52 @@
   </div>
 
   <script>
+    const DEFAULT_CLIENT_ID = "1067204270913-q2qu2913kpe5kf3tp02p1o4ae1khb9k4.apps.googleusercontent.com";
     let chats = JSON.parse(localStorage.getItem('anris_chats') || '[]');
     let currentChatId = null;
     let selectedImageBase64 = null;
+    let selectedImageMimeType = "image/jpeg";
+    let isSending = false;
     let userProfile = JSON.parse(localStorage.getItem('anris_user') || 'null');
-    let settings = JSON.parse(localStorage.getItem('anris_settings') || '{"theme":"dark","style":"normal","customPrompt":"","googleClientId":"1067204270913-q2qu2913kpe5kf3tp02p1o4ae1khb9k4.apps.googleusercontent.com"}');
-    const clientId = (settings.googleClientId || "1067204270913-q2qu2913kpe5kf3tp02p1o4ae1khb9k4.apps.googleusercontent.com").trim();
+    let settings = JSON.parse(localStorage.getItem('anris_settings') || JSON.stringify({
+      theme: "dark",
+      style: "normal",
+      customPrompt: "",
+      googleClientId: DEFAULT_CLIENT_ID
+    }));
+
+    function escapeHtml(str) {
+      return String(str || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function renderRichText(container, text) {
+      const raw = String(text || "");
+      if (window.marked) {
+        container.innerHTML = marked.parse(raw);
+      } else {
+        container.textContent = raw;
+      }
+
+      if (window.renderMathInElement) {
+        try {
+          renderMathInElement(container, {
+            delimiters: [
+              { left: "$$", right: "$$", display: true },
+              { left: "$", right: "$", display: false },
+              { left: "\\(", right: "\\)", display: false },
+              { left: "\\[", right: "\\]", display: true }
+            ],
+            throwOnError: false
+          });
+        } catch {
+          // агар формула нопурра бошад, хато надиҳад
+        }
+      }
+    }
 
     function init() {
       applySettings();
@@ -930,7 +1003,7 @@
       document.getElementById('themeSelect').value = settings.theme || 'dark';
       document.getElementById('styleSelect').value = settings.style || 'normal';
       document.getElementById('customPromptInput').value = settings.customPrompt || '';
-      document.getElementById('googleClientIdInput').value = settings.googleClientId || '';
+      document.getElementById('googleClientIdInput').value = settings.googleClientId || DEFAULT_CLIENT_ID;
 
       const labels = { normal: 'Муқаррарӣ', concise: 'Кӯтоҳ', detailed: 'Муфассал' };
       document.getElementById('activeStyleBadge').textContent = labels[settings.style] || 'Муқаррарӣ';
@@ -945,7 +1018,7 @@
       else greet = 'Шом ба хайр';
 
       const name = userProfile?.name ? `, ${userProfile.name.split(' ')[0]}` : '';
-      document.getElementById('greetingText').textContent = `${greet}${name}`;
+      document.getElementById('greetingText').textContent = `${greet}${name}!`;
     }
 
     function updateUserUI() {
@@ -958,23 +1031,34 @@
         nameEl.textContent = userProfile.name;
         emailEl.textContent = userProfile.email;
         if (userProfile.picture) {
-          avatarEl.innerHTML = `<img src="${userProfile.picture}" alt="Avatar" />`;
+          avatarEl.innerHTML = `<img src="${escapeHtml(userProfile.picture)}" alt="Avatar" />`;
         } else {
-          avatarEl.textContent = userProfile.name[0].toUpperCase();
+          avatarEl.textContent = (userProfile.name || 'М')[0].toUpperCase();
         }
         btnContainer.innerHTML = `<button class="google-login-btn" onclick="logoutGoogle()">Баромадан аз ҳисоб</button>`;
       } else {
         nameEl.textContent = 'Меҳмон';
         emailEl.textContent = 'Нақшаи ройгон · Танзимот';
         avatarEl.textContent = 'М';
+        btnContainer.innerHTML = `
+          <button class="google-login-btn" onclick="handleGoogleLogin()">
+            <svg width="16" height="16" viewBox="0 0 24 24">
+              <path fill="#EA4335" d="M12 5c1.6 0 3 .6 4.1 1.6l3.1-3.1C17.3 1.7 14.8 1 12 1 7.4 1 3.5 3.6 1.6 7.4l3.7 2.8C6.2 7.2 8.9 5 12 5z"/>
+              <path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.7-.2-2.5H12v4.8h6.5c-.3 1.5-1.1 2.8-2.4 3.6l3.7 2.9c2.2-2 3.7-5 3.7-8.8z"/>
+              <path fill="#FBBC05" d="M5.3 14.8c-.2-.8-.4-1.6-.4-2.5s.2-1.7.4-2.5L1.6 7C.6 9 0 11.2 0 13.5s.6 4.5 1.6 6.5l3.7-2.8z"/>
+              <path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-3l-3.7-2.9c1.1.7-2.5 1.2-4.3 1.2-3.1 0-5.8-2.1-6.7-5l-3.7 2.8C3.5 21.1 7.4 24 12 24z"/>
+            </svg>
+            Ворид шудан бо Google
+          </button>
+        `;
       }
       updateGreeting();
     }
 
     function handleGoogleLogin() {
-      const clientId = (settings.googleClientId || "1067204270913-q2qu2913kpe5kf3tp02p1o4ae1khb9k4.apps.googleusercontent.com").trim();
+      const clientId = (settings.googleClientId || DEFAULT_CLIENT_ID).trim();
       if (!clientId) {
-        alert('Барои фаъол кардани Google Sign-In, аввал дар Танзимот (⚙) Google Client ID-и худро ворид кунед.');
+        alert('Дар Танзимот (⚙) Google Client ID ворид кунед.');
         openSettings();
         return;
       }
@@ -994,7 +1078,7 @@
         });
         google.accounts.id.prompt();
       } else {
-        alert('Хидмати Google ҳоло бор нашудааст. Интернетро санҷед.');
+        alert('Хидмати Google ҳоло бор нашудааст. Саҳифаро нав кунед.');
       }
     }
 
@@ -1002,6 +1086,39 @@
       userProfile = null;
       localStorage.removeItem('anris_user');
       location.reload();
+    }
+
+    function openSettings() {
+      applySettings();
+      document.getElementById('settingsModal').classList.add('open');
+    }
+
+    function closeSettings() {
+      document.getElementById('settingsModal').classList.remove('open');
+    }
+
+    function saveSettings() {
+      settings = {
+        theme: document.getElementById('themeSelect').value,
+        style: document.getElementById('styleSelect').value,
+        customPrompt: document.getElementById('customPromptInput').value.trim(),
+        googleClientId: document.getElementById('googleClientIdInput').value.trim() || DEFAULT_CLIENT_ID
+      };
+      localStorage.setItem('anris_settings', JSON.stringify(settings));
+      applySettings();
+      closeSettings();
+    }
+
+    function clearAllChats() {
+      if (!confirm('Ҳамаи сӯҳбатҳо нест карда шаванд?')) return;
+      chats = [];
+      localStorage.removeItem('anris_chats');
+      createNewChat(true);
+      closeSettings();
+    }
+
+    function toggleSidebar() {
+      document.getElementById('sidebar').classList.toggle('open');
     }
 
     function saveChats() {
@@ -1074,6 +1191,7 @@
     function handleImageSelect(event) {
       const file = event.target.files[0];
       if (!file) return;
+      selectedImageMimeType = file.type || "image/jpeg";
       const reader = new FileReader();
       reader.onload = () => {
         selectedImageBase64 = reader.result;
@@ -1085,6 +1203,7 @@
 
     function clearImage() {
       selectedImageBase64 = null;
+      selectedImageMimeType = "image/jpeg";
       document.getElementById('imageInput').value = '';
       document.getElementById('imagePreviewBar').classList.remove('show');
     }
@@ -1093,6 +1212,7 @@
       const input = document.getElementById('promptInput');
       input.value = text;
       input.focus();
+      autoResize(input);
     }
 
     function autoResize(el) {
@@ -1122,7 +1242,11 @@
       }
 
       const textNode = document.createElement('div');
-      textNode.textContent = text;
+      if (role === 'ai') {
+        renderRichText(textNode, text);
+      } else {
+        textNode.textContent = text;
+      }
       bubble.appendChild(textNode);
 
       row.appendChild(bubble);
@@ -1148,103 +1272,92 @@
     }
 
     async function sendMessage() {
+      if (isSending) return;
       const input = document.getElementById('promptInput');
       const sendBtn = document.getElementById('sendBtn');
       const rawText = input.value.trim();
+      const imgData = selectedImageBase64;
+      const imgMime = selectedImageMimeType;
 
-      if (!rawText && !selectedImageBase64) return;
+      if (!rawText && !imgData) return;
 
       const chat = chats.find(c => c.id === currentChatId);
       if (!chat) return;
+
+      if (chat.messages.length === 0) {
+        chat.title = (rawText || "Таҳлили расм").slice(0, 32);
+      }
 
       document.getElementById('welcomeScreen').style.display = 'none';
       document.getElementById('quickChips').style.display = 'none';
       document.getElementById('messagesContainer').classList.add('active');
 
-      const userText = rawText || 'Ин расмро таҳлил кун';
-      const imgToSend = selectedImageBase64;
-
-      if (chat.messages.length === 0) {
-        chat.title = userText.slice(0, 34);
-      }
-
-      chat.messages.push({ role: 'user', text: userText, image: imgToSend });
+      const userMsg = {
+        role: 'user',
+        text: rawText,
+        image: imgData,
+        imageBase64: imgData ? imgData.split(',').pop() : null,
+        imageMimeType: imgData ? imgMime : null
+      };
+      chat.messages.push(userMsg);
       saveChats();
 
-      appendMessageToDOM('user', userText, imgToSend);
-
+      appendMessageToDOM('user', rawText, imgData);
       input.value = '';
-      input.style.height = 'auto';
+      autoResize(input);
       clearImage();
+
+      isSending = true;
       sendBtn.disabled = true;
 
-      const typingRow = appendMessageToDOM('ai', 'ANRIS AI фикр карда истодааст...');
-      typingRow.querySelector('.message-bubble').classList.add('typing-indicator');
-
-      let styleInstruction = '';
-      if (settings.style === 'concise') styleInstruction = 'Ҷавобро кӯтоҳ, мушаххас ва бе зиёдатигӣ деҳ.\n';
-      if (settings.style === 'detailed') styleInstruction = 'Ҷавобро муфассал, фаҳмо ва бо мисолҳо шарҳ деҳ.\n';
-
-      const finalPrompt = `${styleInstruction}${settings.customPrompt ? settings.customPrompt + '\n' : ''}${userText}`;
+      const aiRow = appendMessageToDOM('ai', '...');
+      const aiTextEl = aiRow.querySelector('.message-bubble > div:last-child');
 
       try {
+        const styleNote =
+          settings.style === 'concise'
+            ? ' Ҷавобро кӯтоҳ ва мухтасар деҳ.'
+            : settings.style === 'detailed'
+            ? ' Ҷавобро муфассал ва бо мисолҳо деҳ.'
+            : '';
+        const customNote = settings.customPrompt ? ` ${settings.customPrompt}` : '';
+
+        const payloadMessages = chat.messages.map((m, idx) => {
+          const isLastUser = idx === chat.messages.length - 1 && m.role === 'user';
+          return {
+            role: m.role,
+            text: isLastUser ? `${m.text || ''}${styleNote}${customNote}`.trim() : (m.text || ''),
+            imageBase64: m.imageBase64 || null,
+            imageMimeType: m.imageMimeType || null
+          };
+        });
+
         const res = await fetch('/api/chat', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            message: finalPrompt,
-            image: imgToSend
-          })
+          body: JSON.stringify({ messages: payloadMessages })
         });
 
         const data = await res.json();
-        typingRow.remove();
+        if (!res.ok) {
+          throw new Error(data.error || 'Ҷавоб гирифта нашуд.');
+        }
 
-        const reply = data.reply || data.response || data.text || 'Ҷавоб гирифта нашуд.';
-        chat.messages.push({ role: 'ai', text: reply });
+        const reply = data.reply || 'Ҷавоб гирифта нашуд.';
+        renderRichText(aiTextEl, reply);
+        chat.messages.push({ role: 'assistant', text: reply });
         saveChats();
-        appendMessageToDOM('ai', reply);
       } catch (err) {
-        typingRow.remove();
-        appendMessageToDOM('ai', 'Интернетат нест!');
+        const errText = err?.message || 'Ҷавоб гирифта нашуд.';
+        aiTextEl.textContent = errText;
+        chat.messages.push({ role: 'assistant', text: errText });
+        saveChats();
       } finally {
+        isSending = false;
         sendBtn.disabled = false;
+        document.getElementById('messagesContainer').scrollTop =
+          document.getElementById('messagesContainer').scrollHeight;
       }
-    }
-
-    function openSettings() {
-      document.getElementById('settingsModal').classList.add('open');
-    }
-
-    function closeSettings() {
-      document.getElementById('settingsModal').classList.remove('open');
-    }
-
-    function saveSettings() {
-      settings.theme = document.getElementById('themeSelect').value;
-      settings.style = document.getElementById('styleSelect').value;
-      settings.customPrompt = document.getElementById('customPromptInput').value.trim();
-      settings.googleClientId = document.getElementById('googleClientIdInput').value.trim();
-      localStorage.setItem('anris_settings', JSON.stringify(settings));
-      applySettings();
-      closeSettings();
-    }
-
-    function clearAllChats() {
-      if (confirm('Ҳамаи сӯҳбатҳо нест карда шаванд?')) {
-        chats = [];
-        localStorage.removeItem('anris_chats');
-        createNewChat();
-        closeSettings();
-      }
-    }
-
-    function toggleSidebar() {
-      document.getElementById('sidebar').classList.toggle('open');
-    }
-
-    function escapeHtml(str) {
-      return str.replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
     }
 
     init();
